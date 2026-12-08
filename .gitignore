@@ -35,9 +35,13 @@ datalake/
 .idea/
 .vscode/
 scratch/
+.slide_cache/
 
 # Documentos Internos de Premiações e Formulários
 Formulario_Inscricao*
 MAPA_PROGRAMA*
 *.docx
 !Estudos/**/*.docx
+
+# Relatórios e Apresentações Executivas
+relatorios/

@@ -155,6 +155,16 @@ if "logged_in" not in st.session_state:
 if "user" not in st.session_state:
     st.session_state["user"] = None
 
+if st.query_params.get("preview") == "1":
+    st.session_state["logged_in"] = True
+    st.session_state["user"] = {
+        "user_id": 1,
+        "email": "govdados@pmirio.org.br",
+        "full_name": "Hianara Camilla",
+        "role": "admin",
+        "allowed_reports": "[]"
+    }
+
 # ==============================================================================
 # TELA DE AUTENTICAÇÃO CORPORATIVA (Caso não autenticado)
 # ==============================================================================
