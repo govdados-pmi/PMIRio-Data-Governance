@@ -322,7 +322,8 @@ STANDARD_REPORTS_DICT = {
     "Reconhecimento_Aniversariantes_Renovados": "Reconhecimento (Aniversariantes Renovados)",
     "Certificados_3_Meses": "Certificados (3M)",
     "Certificacoes_Expirando_Mes": "Certificações Expirando no Mês",
-    "Voluntarios_Ativos": "Voluntários Ativos"
+    "Voluntarios_Ativos": "Voluntários Ativos",
+    "Cupom_Student_Club": "Cupom Student Club (STUMEM20DIS)"
 }
 
 # Define Abas disponíveis de acordo com o papel (RBAC) com foco corporativo
@@ -676,6 +677,15 @@ if "etl" in tab_dict:
             st.markdown("#### 3. Voluntários")
             uploaded_vol = st.file_uploader("Planilha de Voluntários", type=["xlsx"], accept_multiple_files=False, key="vol_uploader")
 
+        st.markdown("#### 4. Pagamentos do Capítulo (Atualização Trimestral)")
+        uploaded_payment = st.file_uploader(
+            "Planilha de Pagamentos (PAYMENT_WORKSHEET.xlsx)",
+            type=["xlsx"],
+            accept_multiple_files=False,
+            key="payment_uploader",
+            help="Planilha trimestral de repasses/cupons do capítulo (ex: PAYMENT_WORKSHEET.xlsx). Atualiza registros existentes e insere novos sem duplicar."
+        )
+
         st.markdown("---")
         use_sample_files = st.checkbox("Usar arquivos locais da pasta 'planilhas/' caso não faça upload manual")
         
@@ -684,6 +694,7 @@ if "etl" in tab_dict:
                 member_paths = []
                 cert_paths = []
                 vol_path = None
+                payment_path = None
                 temp_dir = tempfile.mkdtemp()
 
                 if uploaded_members:
@@ -718,17 +729,31 @@ if "etl" in tab_dict:
                     if vols:
                         vol_path = vols[0]
 
+                if uploaded_payment:
+                    p = os.path.join(temp_dir, uploaded_payment.name)
+                    with open(p, "wb") as f:
+                        f.write(uploaded_payment.getbuffer())
+                    payment_path = p
+                elif use_sample_files:
+                    import glob
+                    payments = list(set(glob.glob("planilhas/*PAYMENT*.xlsx") + glob.glob("planilhas/*payment*.xlsx")))
+                    if payments:
+                        payment_path = payments[0]
+
                 import time
                 t_start = time.time()
                 progress_bar = st.progress(10, text="Processando Filiados...")
 
                 res_m = pipeline.process_members(member_paths) if member_paths else {"status": "skipped"}
-                progress_bar.progress(50, text="Processando Certificações...")
+                progress_bar.progress(45, text="Processando Certificações...")
 
                 res_c = pipeline.process_certifications(cert_paths) if cert_paths else {"status": "skipped"}
-                progress_bar.progress(85, text="Processando Voluntários...")
+                progress_bar.progress(75, text="Processando Voluntários...")
 
                 res_v = pipeline.process_volunteers(vol_path) if vol_path else {"status": "skipped"}
+                progress_bar.progress(90, text="Processando Pagamentos...")
+
+                res_p = pipeline.process_payments(payment_path) if payment_path else {"status": "skipped"}
                 progress_bar.progress(100, text="Concluído!")
                 t_elapsed = round(time.time() - t_start, 2)
 
@@ -741,6 +766,9 @@ if "etl" in tab_dict:
                     has_error = True
                 if res_v.get("status") == "error":
                     st.error(f"Falha na planilha de Voluntários: {res_v.get('message')}")
+                    has_error = True
+                if res_p.get("status") == "error":
+                    st.error(f"Falha na planilha de Pagamentos: {res_p.get('message')}")
                     has_error = True
 
                 if not has_error:
@@ -781,6 +809,17 @@ if "etl" in tab_dict:
                             )
                         except Exception:
                             pass
+                    if uploaded_payment:
+                        try:
+                            db_manager.save_datalake_file(
+                                filename=uploaded_payment.name,
+                                file_bytes=uploaded_payment.getvalue(),
+                                record_count=res_p.get("payments_processed", 0),
+                                source="manual_upload",
+                                data_type="pagamentos"
+                            )
+                        except Exception:
+                            pass
 
                     st.cache_data.clear()
                     st.success(f"Pipeline executado com sucesso em **{t_elapsed} segundos**!")
@@ -798,6 +837,8 @@ if "etl" in tab_dict:
                         st.metric("Filiações Ignoradas (Já Existiam)", res_m.get("memberships_skipped", 0))
                     with m6:
                         st.metric("Certificações Inseridas", res_c.get("certifications_inserted", 0))
+                    if res_p.get("status") == "success":
+                        st.metric("Pagamentos Processados", res_p.get("payments_processed", 0))
 
         # ----------------------------------------------------------------------
         # SEÇÃO: HISTÓRICO DO DATA LAKE & SINCRONIZAÇÃO AUTOMÁTICA
@@ -1358,6 +1399,11 @@ if "reports" in tab_dict:
                 "categoria": "Voluntariado & Oportunidades",
                 "descricao": "Listagem de candidaturas e posições de voluntariado ativas no capítulo.",
                 "projetos": "Gestão da Diretoria de Voluntariado e alocação de equipes de projetos."
+            },
+            "Cupom_Student_Club": {
+                "categoria": "Student Club & Cupons",
+                "descricao": "Acompanhamento de utilização do cupom de desconto ofertado pelo Student Club (STUMEM20DIS), mostrando quantos cupons foram utilizados, por quem e o status do pagamento.",
+                "projetos": "Gestão do Student Club, acompanhamento de adesão via cupom de desconto e controle de utilização."
             }
         }
 
@@ -1378,7 +1424,8 @@ if "reports" in tab_dict:
                 "Desfiliados_30D": ("Desfiliados nos Últimos 30D", "Desfiliados_30D", lambda: report_manager.get_desfiliados_30_dias(ref_date_str), "Desfiliados_30D"),
                 "Certificados_3_Meses": ("Certificados (Últimos 3M)", "Certificados_3_Meses", lambda: report_manager.get_certificados_ultimos_3_meses(ref_date_str), "Certificados_3_Meses"),
                 "Certificacoes_Expirando_Mes": ("Certificações Expirando no Mês", "Certificacoes_Expirando_Mes", lambda: report_manager.get_certificacoes_expirando_mes(ref_date_str), "Certificacoes_Expirando_Mes"),
-                "Voluntarios_Ativos": ("Voluntários Ativos", "Voluntarios_Ativos", lambda: report_manager.get_voluntarios_filtrados(), "Voluntarios_Ativos")
+                "Voluntarios_Ativos": ("Voluntários Ativos", "Voluntarios_Ativos", lambda: report_manager.get_voluntarios_filtrados(), "Voluntarios_Ativos"),
+                "Cupom_Student_Club": ("Cupom Student Club (STUMEM20DIS)", "Cupom_Student_Club", lambda: report_manager.get_cupom_student_club(), "Cupom_Student_Club")
             }
 
             # Carrega relatórios customizados salvos no banco
@@ -1617,6 +1664,8 @@ if "reports" in tab_dict:
                             dtype = "certificacoes"
                         elif report_key == "Voluntarios_Ativos":
                             dtype = "voluntarios"
+                        elif report_key == "Cupom_Student_Club":
+                            dtype = "pagamentos"
                         else:
                             dtype = "filiados"
 

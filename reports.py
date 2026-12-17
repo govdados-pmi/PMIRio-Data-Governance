@@ -632,6 +632,47 @@ class ReportManager:
         df_filtered = df[start_year != join_year].copy()
         return self.format_report_df(df_filtered.reset_index(drop=True))
 
+    def get_cupom_student_club(self) -> pd.DataFrame:
+        """
+        Lista a utilização do cupom de desconto ofertado pelo Student Club (STUMEM20DIS),
+        mostrando quem utilizou, datas do pedido/repasse, status e valores.
+        """
+        query = """
+        SELECT
+            cp.personid AS "Person ID",
+            p.fullname AS "Nome Completo",
+            p.primaryemail AS "E-mail",
+            cp.coupon_code AS "Coupon Code",
+            cp.chapter_payment_status AS "Chapter Payment Status",
+            cp.monthly_chapter_payment_date AS "Monthly Chapter Payment Date",
+            cp.monthly_customer_order_date AS "Monthly Customer Order Date",
+            cp.sales_invoice_id AS "Sales Invoice ID",
+            cp.customer_order_number AS "Customer Order Number",
+            cp.total_amount AS "Total Amount"
+        FROM chapter_payment cp
+        LEFT JOIN person p ON p.personid = cp.personid
+        WHERE UPPER(TRIM(cp.coupon_code)) = 'STUMEM20DIS'
+        ORDER BY cp.monthly_customer_order_date DESC NULLS LAST, cp.chapter_payment_status ASC, cp.personid;
+        """ if db_manager.is_postgres else """
+        SELECT
+            cp.personid AS "Person ID",
+            p.fullname AS "Nome Completo",
+            p.primaryemail AS "E-mail",
+            cp.coupon_code AS "Coupon Code",
+            cp.chapter_payment_status AS "Chapter Payment Status",
+            cp.monthly_chapter_payment_date AS "Monthly Chapter Payment Date",
+            cp.monthly_customer_order_date AS "Monthly Customer Order Date",
+            cp.sales_invoice_id AS "Sales Invoice ID",
+            cp.customer_order_number AS "Customer Order Number",
+            cp.total_amount AS "Total Amount"
+        FROM chapter_payment cp
+        LEFT JOIN person p ON p.personid = cp.personid
+        WHERE UPPER(TRIM(cp.coupon_code)) = 'STUMEM20DIS'
+        ORDER BY cp.monthly_customer_order_date DESC, cp.chapter_payment_status ASC, cp.personid;
+        """
+        df = db_manager.execute_query(query)
+        return self.format_report_df(df)
+
     def get_certificacoes_expirando_mes(self, ref_date: str = None) -> pd.DataFrame:
         """
         Certificações ativas cuja data de expiração (effectiveenddate) ocorre no mês da data de referência.
@@ -669,6 +710,47 @@ class ReportManager:
         
         return self.format_report_df(df_filtered.reset_index(drop=True))
 
+    def get_cupom_student_club(self) -> pd.DataFrame:
+        """
+        Lista a utilização do cupom de desconto ofertado pelo Student Club (STUMEM20DIS),
+        mostrando quem utilizou, datas do pedido/repasse, status e valores.
+        """
+        query = """
+        SELECT
+            cp.personid AS "Person ID",
+            p.fullname AS "Nome Completo",
+            p.primaryemail AS "E-mail",
+            cp.coupon_code AS "Coupon Code",
+            cp.chapter_payment_status AS "Chapter Payment Status",
+            cp.monthly_chapter_payment_date AS "Monthly Chapter Payment Date",
+            cp.monthly_customer_order_date AS "Monthly Customer Order Date",
+            cp.sales_invoice_id AS "Sales Invoice ID",
+            cp.customer_order_number AS "Customer Order Number",
+            cp.total_amount AS "Total Amount"
+        FROM chapter_payment cp
+        LEFT JOIN person p ON p.personid = cp.personid
+        WHERE UPPER(TRIM(cp.coupon_code)) = 'STUMEM20DIS'
+        ORDER BY cp.monthly_customer_order_date DESC NULLS LAST, cp.chapter_payment_status ASC, cp.personid;
+        """ if db_manager.is_postgres else """
+        SELECT
+            cp.personid AS "Person ID",
+            p.fullname AS "Nome Completo",
+            p.primaryemail AS "E-mail",
+            cp.coupon_code AS "Coupon Code",
+            cp.chapter_payment_status AS "Chapter Payment Status",
+            cp.monthly_chapter_payment_date AS "Monthly Chapter Payment Date",
+            cp.monthly_customer_order_date AS "Monthly Customer Order Date",
+            cp.sales_invoice_id AS "Sales Invoice ID",
+            cp.customer_order_number AS "Customer Order Number",
+            cp.total_amount AS "Total Amount"
+        FROM chapter_payment cp
+        LEFT JOIN person p ON p.personid = cp.personid
+        WHERE UPPER(TRIM(cp.coupon_code)) = 'STUMEM20DIS'
+        ORDER BY cp.monthly_customer_order_date DESC, cp.chapter_payment_status ASC, cp.personid;
+        """
+        df = db_manager.execute_query(query)
+        return self.format_report_df(df)
+
 
 
     def export_all_to_excel(self, ref_date: str = None, user_role: str = "admin", allowed_keys: list = None) -> bytes:
@@ -690,7 +772,8 @@ class ReportManager:
                 'Aniversariantes_Filiacao': lambda: self.get_aniversariantes_filiacao(ref_date),
                 'Certificados_3_Meses': lambda: self.get_certificados_ultimos_3_meses(ref_date),
                 'Certificacoes_Expirando_Mes': lambda: self.get_certificacoes_expirando_mes(ref_date),
-                'Voluntarios_Ativos': lambda: self.get_voluntarios_filtrados()
+                'Voluntarios_Ativos': lambda: self.get_voluntarios_filtrados(),
+                'Cupom_Student_Club': lambda: self.get_cupom_student_club()
             }
             
             for key, fn in all_reports.items():

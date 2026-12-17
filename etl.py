@@ -1123,4 +1123,113 @@ class ETLPipeline:
         finally:
             conn.close()
 
+    def process_payments(self, payment_file: str) -> dict:
+        """
+        Processa a planilha PAYMENT_WORKSHEET.xlsx (atualização trimestral)
+        e realiza upsert na tabela chapter_payment.
+        """
+        if not os.path.exists(payment_file):
+            return {"status": "error", "message": f"Arquivo {payment_file} não encontrado."}
+
+        df = auto_read_excel(payment_file)
+
+        cols_map = {}
+        for col in df.columns:
+            c_norm = normalize_col_name(col)
+            if c_norm in ("personid", "id"):
+                cols_map[col] = "personid"
+            elif c_norm == "couponcode":
+                cols_map[col] = "coupon_code"
+            elif c_norm == "chapterpaymentstatus":
+                cols_map[col] = "chapter_payment_status"
+            elif c_norm == "monthlychapterpaymentdate":
+                cols_map[col] = "monthly_chapter_payment_date"
+            elif c_norm == "monthlycustomerorderdate":
+                cols_map[col] = "monthly_customer_order_date"
+            elif c_norm == "salesinvoiceid":
+                cols_map[col] = "sales_invoice_id"
+            elif c_norm == "customerordernumber":
+                cols_map[col] = "customer_order_number"
+            elif c_norm == "totalamount":
+                cols_map[col] = "total_amount"
+
+        df = df.rename(columns=cols_map)
+
+        required_cols = {"personid", "sales_invoice_id", "customer_order_number"}
+        missing = required_cols - set(df.columns)
+        if missing:
+            return {
+                "status": "error",
+                "message": f"Colunas obrigatórias ausentes na planilha de pagamentos: {', '.join(sorted(missing))}"
+            }
+
+        payment_tuples_map = {}
+        for _, row in df.iterrows():
+            pid = clean_int(row.get("personid"))
+            invoice_id = clean_str(row.get("sales_invoice_id"))
+            order_num = clean_str(row.get("customer_order_number"))
+            if not pid or not invoice_id or not order_num:
+                continue
+
+            key = (pid, invoice_id, order_num)
+            payment_tuples_map[key] = (
+                pid,
+                clean_str(row.get("coupon_code")),
+                clean_str(row.get("chapter_payment_status")),
+                clean_date(row.get("monthly_chapter_payment_date")),
+                clean_date(row.get("monthly_customer_order_date")),
+                invoice_id,
+                order_num,
+                clean_float(row.get("total_amount"))
+            )
+
+        payment_tuples = list(payment_tuples_map.values())
+        if not payment_tuples:
+            return {"status": "error", "message": "Nenhum registro válido encontrado na planilha de pagamentos."}
+
+        conn = db_manager.get_connection()
+        cur = conn.cursor()
+        try:
+            sql_pg = """
+            INSERT INTO chapter_payment (
+                personid, coupon_code, chapter_payment_status,
+                monthly_chapter_payment_date, monthly_customer_order_date,
+                sales_invoice_id, customer_order_number, total_amount
+            )
+            VALUES %s
+            ON CONFLICT (personid, sales_invoice_id, customer_order_number) DO UPDATE SET
+                coupon_code = EXCLUDED.coupon_code,
+                chapter_payment_status = EXCLUDED.chapter_payment_status,
+                monthly_chapter_payment_date = EXCLUDED.monthly_chapter_payment_date,
+                monthly_customer_order_date = EXCLUDED.monthly_customer_order_date,
+                total_amount = EXCLUDED.total_amount,
+                updated_at = CURRENT_TIMESTAMP;
+            """
+            sql_sqlite = """
+            INSERT INTO chapter_payment (
+                personid, coupon_code, chapter_payment_status,
+                monthly_chapter_payment_date, monthly_customer_order_date,
+                sales_invoice_id, customer_order_number, total_amount
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (personid, sales_invoice_id, customer_order_number) DO UPDATE SET
+                coupon_code = excluded.coupon_code,
+                chapter_payment_status = excluded.chapter_payment_status,
+                monthly_chapter_payment_date = excluded.monthly_chapter_payment_date,
+                monthly_customer_order_date = excluded.monthly_customer_order_date,
+                total_amount = excluded.total_amount,
+                updated_at = CURRENT_TIMESTAMP;
+            """
+            fast_batch_insert(cur, sql_pg, sql_sqlite, payment_tuples, page_size=1000)
+            conn.commit()
+            return {
+                "status": "success",
+                "payments_processed": len(payment_tuples)
+            }
+        except Exception as e:
+            conn.rollback()
+            return {"status": "error", "message": str(e)}
+        finally:
+            conn.close()
+
 pipeline = ETLPipeline()

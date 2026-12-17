@@ -290,3 +290,23 @@ CREATE TABLE IF NOT EXISTS knowledge_asset (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 15. Tabela de Pagamentos do Capítulo (PAYMENT_WORKSHEET - Atualização Trimestral)
+CREATE TABLE IF NOT EXISTS chapter_payment (
+    payment_id SERIAL PRIMARY KEY,
+    personid BIGINT NOT NULL,
+    coupon_code VARCHAR(100),
+    chapter_payment_status VARCHAR(50),
+    monthly_chapter_payment_date DATE,
+    monthly_customer_order_date DATE,
+    sales_invoice_id VARCHAR(100) NOT NULL,
+    customer_order_number VARCHAR(100) NOT NULL,
+    total_amount NUMERIC(12, 2),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (personid, sales_invoice_id, customer_order_number)
+);
+CREATE INDEX IF NOT EXISTS idx_chapter_payment_personid
+    ON chapter_payment (personid);
+CREATE INDEX IF NOT EXISTS idx_chapter_payment_order_date
+    ON chapter_payment (monthly_customer_order_date);

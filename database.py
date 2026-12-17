@@ -176,6 +176,24 @@ class DatabaseManager:
             );
             """)
 
+            # Tabela de Pagamentos do Capítulo (PAYMENT_WORKSHEET - Atualização Trimestral)
+            cur.execute(f"""
+            CREATE TABLE IF NOT EXISTS chapter_payment (
+                payment_id {id_type},
+                personid BIGINT NOT NULL,
+                coupon_code VARCHAR,
+                chapter_payment_status VARCHAR,
+                monthly_chapter_payment_date DATE,
+                monthly_customer_order_date DATE,
+                sales_invoice_id VARCHAR NOT NULL,
+                customer_order_number VARCHAR NOT NULL,
+                total_amount NUMERIC(12, 2),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (personid, sales_invoice_id, customer_order_number)
+            );
+            """)
+
             # Assegura a existência da coluna must_change_password em app_user
             try:
                 if self.is_postgres:
@@ -886,7 +904,8 @@ class DatabaseManager:
                 type_labels = {
                     "filiados": "Filiados",
                     "certificacoes": "Certificações",
-                    "voluntarios": "Voluntários"
+                    "voluntarios": "Voluntários",
+                    "pagamentos": "Pagamentos do Capítulo"
                 }
                 curr_type = str(row.get("data_type", "filiados")).lower()
                 type_label = type_labels.get(curr_type, "Base de Dados")
@@ -921,6 +940,17 @@ class DatabaseManager:
                         "filename": "Carga de Voluntários",
                         "source": "ETL",
                         "data_type": "Voluntários"
+                    }
+            elif data_type == "pagamentos":
+                df_p = self.execute_query("SELECT count(*) as total, max(monthly_customer_order_date) as max_d FROM chapter_payment;")
+                if not df_p.empty and df_p.iloc[0]["total"] > 0:
+                    max_d = str(df_p.iloc[0]["max_d"])
+                    return {
+                        "timestamp": None,
+                        "formatted": f"Último pedido registrado: {max_d}",
+                        "filename": "Carga de Pagamentos",
+                        "source": "ETL",
+                        "data_type": "Pagamentos do Capítulo"
                     }
             else:
                 df_hist = self.execute_query("SELECT changed_at FROM person_history ORDER BY changed_at DESC LIMIT 1;")
